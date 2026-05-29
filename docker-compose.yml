@@ -1,0 +1,75 @@
+version: "3.9"
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: ieq-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ieq-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DATABASE_URL=sqlite:////data/ieq.db
+    volumes:
+      - ieq-data:/data
+    ports:
+      - "8000:8000"
+    network_mode: host  # Required: backend must reach localhost:1234 and localhost:7801
+    depends_on:
+      - redis
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ieq-worker
+    restart: unless-stopped
+    env_file: .env
+    command: python worker.py
+    volumes:
+      - ieq-data:/data
+    network_mode: host
+    depends_on:
+      - redis
+    environment:
+      - DATABASE_URL=sqlite:////data/ieq.db
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ieq-frontend
+    restart: unless-stopped
+    environment:
+      - NEXT_PUBLIC_API_URL=${PUBLIC_HOST:-http://localhost:8000}
+    depends_on:
+      - backend
+    ports:
+      - "3000:3000"
+
+  nginx:
+    image: nginx:alpine
+    container_name: ieq-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - frontend
+      - backend
+
+volumes:
+  ieq-data:
+  redis-data:
